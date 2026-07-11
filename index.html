@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>수학 × 정보 융합 수업 :: AI 젤리 연구소</title>
+    <!-- 테일윈드 CSS로 디자인을 깔끔하게 잡습니다 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <!-- tfjs와 mobilenet으로 서버 없이 웹캠 이미지의 1024차원 벡터를 추출합니다 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet"></script>
+    <style>
+        .step-panel { display: none; }
+        .step-panel.active { display: block; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+
+    <div class="max-w-4xl mx-auto p-4 md:p-8">
+        <!-- 상단 헤더 -->
+        <header class="text-center mb-8 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+            <span class="bg-indigo-50 text-indigo-600 text-xs font-semibold px-3 py-1 rounded-full">수학 × 정보 융합 프로젝트</span>
+            <h1 class="text-2xl md:text-3xl font-extrabold text-slate-900 mt-2">🍬 AI 젤리 분류 연구소</h1>
+            <p class="text-sm text-slate-500 mt-1">컴퓨터가 공간과 다수결(확률)을 이용해 물체를 알아보는 원리 탐구</p>
+        </header>
+
+        <!-- 메인 프레임 (좌우 2분할 구조) -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+            
+            <!-- 왼쪽: 카메라 및 실시간 예측 화면 (고정 부위) -->
+            <div class="md:col-span-5 bg-white p-4 rounded-2xl shadow-sm border border-slate-100 sticky top-4">
+                <h3 class="text-sm font-bold text-slate-400 mb-2 uppercase tracking-wider">실시간 AI 카메라</h3>
+                <div class="relative rounded-xl overflow-hidden bg-slate-900 aspect-video mb-4">
+                    <video id="webcam" autoplay playsinline muted class="w-full h-full object-cover scale-x-[-1]"></video>
+                    <div id="loading-overlay" class="absolute inset-0 bg-slate-900/90 flex flex-col items-center justify-center text-white p-4 text-center">
+                        <div class="animate-spin rounded-full h-8 w-8 border-4 border-indigo-500 border-t-transparent mb-2"></div>
+                        <p class="text-sm font-medium">인공지능 뇌(MobileNet) 로딩 중...</p>
+                    </div>
+                </div>
+                
+                <!-- 실시간 상태창 -->
+                <div class="space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-200 text-sm">
+                    <div class="flex justify-between items-center">
+                        <span class="text-slate-500 font-medium">학습된 하리보 사진:</span>
+                        <span id="cnt-haribo" class="font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md">0장</span>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-slate-500 font-medium">학습된 사탕 사진:</span>
+                        <span id="cnt-candy" class="font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md">0장</span>
+                    </div>
+                    <hr class="border-slate-200">
+                    <div>
+                        <span class="text-slate-500 font-medium block mb-1">AI의 실시간 판정 결과:</span>
+                        <div class="flex items-center justify-between bg-white p-2 rounded-lg border border-slate-200">
+                            <span id="predict-label" class="font-bold text-slate-700">데이터 부족</span>
+                            <span id="predict-conf" class="text-xs font-mono bg-slate-100 px-1.5 py-0.5 rounded text-slate-500">0%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 오른쪽: 단계별 인터랙티브 가이드 및 퀴즈 구역 -->
+            <div class="md:col-span-7 bg-white p-6 rounded-2xl shadow-sm border border-slate-100 min-h-[450px] flex flex-col justify-between">
+                
+                <div id="panels-container">
+                    <!-- [STEP 1] 데이터 수집 -->
+                    <div id="step-1" class="step-panel active">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">1</span>
+                            <h2 class="text-lg font-bold text-slate-900">하리보 vs 사탕 사진 학습시키기</h2>
+                        </div>
+                        <div class="bg-indigo-50/50 text-indigo-950 p-4 rounded-xl text-sm leading-relaxed mb-4">
+                            💬 <strong>안녕! 반가워!</strong> 우리는 지금부터 인공지능에게 <strong>하리보 젤리</strong>와 <strong>사탕</strong>을 구별하는 방법을 가르칠 거야. 인공지능은 우리가 사진을 많이 보여줄수록 똑똑해져. 자, 아래 버튼들을 누르고 있는 동안 사진이 수집되니까, 카메라 앞에서 물체를 요리조리 움직이며 <strong>각각 30장 이상씩</strong> 찍어봐!
+                        </div>
+                        
+                        <!-- 수집 버튼 -->
+                        <div class="grid grid-cols-2 gap-3 mb-6">
+                            <button id="btn-collect-haribo" class="bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-sm touch-none">
+                                📸 하리보 수집하기 (누르고 있기)
+                            </button>
+                            <button id="btn-collect-candy" class="bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white font-bold py-3 px-4 rounded-xl shadow-sm transition-all text-sm touch-none">
+                                📸 사탕 수집하기 (누르고 있기)
+                            </button>
+                        </div>
+
+                        <!-- 학생 입력 퀴즈 -->
+                        <div class="border-t border-slate-100 pt-4">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">✍️ [생각 기록] 공평한 인공지능 만들기</label>
+                            <p class="text-xs text-slate-500 mb-3">인공지능이 어느 한쪽으로 편견을 가지지 않고 공평하게 배우려면 두 물체의 사진 개수가 어때야 할까?</p>
+                            <div class="flex gap-4 text-sm">
+                                <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="q1" value="비슷해야 한다" class="w-4 h-4 text-indigo-600"> 비슷해야 한다</label>
+                                <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="q1" value="달라도 상관없다" class="w-4 h-4 text-indigo-600"> 달라도 상관없다</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- [STEP 2] 공간과 거리의 원리 -->
+                    <div id="step-2" class="step-panel">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">2</span>
+                            <h2 class="text-lg font-bold text-slate-900">컴퓨터가 사진을 기억하는 수학적 비밀</h2>
+                        </div>
+                        <div class="bg-indigo-50/50 text-indigo-950 p-4 rounded-xl text-sm leading-relaxed mb-4 space-y-2">
+                            <p>💬 신기하게도 컴퓨터는 사진을 그대로 보는 게 아니라, 사진의 특징을 1024개의 숫자로 압축해서 <strong>'거대한 상상의 방(1024차원 공간) 안의 특정 위치(좌표)'</strong>로 바꿔서 콕콕 기억해.</p>
+                            <p>이제 학습에 안 쓴 새로운 물건(예: 지우개나 다른 색 젤리)을 보여줘 봐! 인공지능은 지금 새로운 물건의 좌표가 <strong>기존에 찍어둔 하리보 점들과 더 가까운지, 사탕 점들과 더 가까운지 방 안에서 '자로 수학적 거리(유클리드 거리)'를 계산</strong>하는 중이야!</p>
+                        </div>
+
+                        <div class="border-t border-slate-100 pt-4 space-y-3">
+                            <label class="block text-sm font-semibold text-slate-700">✍️ [생각 기록] 방 안에서의 거리 측정</label>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">1. 새로운 변칙 물건을 보여주었을 때 AI의 실시간 판정은 무엇인가요?</label>
+                                <input type="text" id="q2-1" placeholder="예: 하리보라고 뜬다, 혹은 왔다 갔다 헷갈려한다" class="w-full text-sm p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">2. 인공지능이 그렇게 판단한 수학적 이유는 무엇일까요? (알맞은 말을 고르세요)</label>
+                                <div class="text-sm space-y-1 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                                    새로운 물체의 위치 좌표가 기존에 학습시킨 
+                                    <select id="q2-2" class="mx-1 bg-white border border-slate-300 rounded px-1 py-0.5"><option value="하리보">하리보</option><option value="사탕">사탕</option></select>
+                                    의 좌표 영역과 수학적인 거리가 더 
+                                    <select id="q2-3" class="mx-1 bg-white border border-slate-300 rounded px-1 py-0.5"><option value="가까웠기">가까웠기</option><option value="멀었기">멀었기</option></select>
+                                    때문이다.
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- [STEP 3] 다수결과 하이퍼파라미터 -->
+                    <div id="step-3" class="step-panel">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">3</span>
+                            <h2 class="text-lg font-bold text-slate-900">헷갈릴 땐 다수결로! (이웃의 수 k)</h2>
+                        </div>
+                        <div class="bg-indigo-50/50 text-indigo-950 p-4 rounded-xl text-sm leading-relaxed mb-4 space-y-2">
+                            <p>💬 물체의 위치가 하리보 점들과 사탕 점들의 딱 중간에 놓이면 인공지능도 헷갈리겠지? 이때 인공지능은 <strong>'내 주변에서 가장 가까운 이웃 몇 개를 모아서 다수결을 낼까?'</strong> 결정해야 해.</p>
+                            <p>이 다수결에 참여할 이웃의 개수를 인공지능 용어로 <strong>'하이퍼파라미터(k)'</strong>라고 불러. 아래 슬라이더를 조절해 다수결 인원을 1명에서 19명까지 바꿔보며 카메라 앞에서의 반응 변화를 관찰해 봐!</p>
+                        </div>
+
+                        <!-- 하이퍼파라미터 조절 슬라이더 -->
+                        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 mb-4">
+                            <div class="flex justify-between text-sm font-bold mb-1">
+                                <span>👥 다수결 참여 이웃의 수 (k값):</span>
+                                <span id="k-value-display" class="text-indigo-600 text-lg">5명</span>
+                            </div>
+                            <input type="range" id="k-slider" min="1" max="19" step="2" value="5" class="w-full accent-indigo-600 cursor-pointer">
+                            <p class="text-xs text-slate-400 mt-1">* 짝수가 되면 동점이 나와 판정을 못 하므로 보통 홀수로 설정해요.</p>
+                        </div>
+
+                        <div class="border-t border-slate-100 pt-4">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">✍️ [생각 기록] 슬라이더 조작 실험 결과</label>
+                            <div class="text-sm space-y-2">
+                                <p>다수결 이웃 수(k)를 1명으로 아주 작게 두었더니 인공지능의 판정 결과가
+                                <select id="q3-1" class="mx-1 bg-slate-50 border border-slate-300 rounded px-1 py-0.5"><option value="카메라 움직임에 따라 쉽게 요동친다">카메라 움직임에 따라 쉽게 요동친다</option><option value="묵직하고 얌전하다">묵직하고 얌전하다</option></select>
+                                .</p>
+                                <p>우리 조가 여러 번 테스트해 보았을 때 가장 정확하고 안정적으로 판정하는 최적의 이웃 인원수는 <input type="number" id="q3-2" min="1" max="19" class="w-14 text-center bg-slate-50 border border-slate-300 rounded py-0.5"> 명이었다.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- [STEP 4] 확률 계산하기 -->
+                    <div id="step-4" class="step-panel">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">4</span>
+                            <h2 class="text-lg font-bold text-slate-900">AI가 말하는 '확률'의 진짜 정체</h2>
+                        </div>
+                        <div class="bg-indigo-50/50 text-indigo-950 p-4 rounded-xl text-sm leading-relaxed mb-4 space-y-2">
+                            <p>💬 왼쪽 화면에 '하리보일 확률 80%'라고 뜨는 원리가 뭘까? 그건 마법이 아니라 우리가 방금 배운 <strong>다수결의 비율(조건부 확률)</strong>이야.</p>
+                            <p>만약 우리가 다수결 인원(k)을 5명으로 정했는데, 새로운 물체에서 제일 가까운 이웃 5명을 뽑아보니 <strong>그중 4명이 하리보였고 1명이 사탕이었다면?</strong> 5명 중 4명이니까 $\frac{4}{5}$, 즉 80%의 확률로 '하리보입니다!'라고 외치는 거지!</p>
+                        </div>
+
+                        <div class="border-t border-slate-100 pt-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <label class="block text-sm font-semibold text-slate-700 mb-2">🎲 [도전! 확률 매칭 퀴즈]</label>
+                            <p class="text-xs text-slate-500 mb-3">만약 우리가 정한 다수결 인원이 <strong>10명</strong>인데, 새로운 물체 주변을 확인해 보니 가장 가까운 이웃 10명 중 <strong>7명이 하리보</strong> 영역에 속해 있었습니다. 이때 인공지능 창에 뜰 하리보의 판정 확률은 몇 %일까요?</p>
+                            <div class="flex items-center gap-2">
+                                <input type="number" id="q4" placeholder="숫자만 입력" class="w-28 text-sm p-2 bg-white border border-slate-300 rounded-lg focus:outline-indigo-500">
+                                <span class="text-sm font-bold">%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- [STEP 5] 최종 제출 -->
+                    <div id="step-5" class="step-panel">
+                        <div class="flex items-center gap-2 mb-3">
+                            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-bold">5</span>
+                            <h2 class="text-lg font-bold text-slate-900">실험 보고서 최종 제출하기</h2>
+                        </div>
+                        <div class="bg-indigo-50/50 text-indigo-950 p-4 rounded-xl text-sm leading-relaxed mb-6">
+                            💬 고생 많았어! 너희가 수집한 데이터 정보와 매 단계마다 성실하게 적은 퀴즈 정답들이 모여 멋진 융합 보고서가 완성되었단다. 이제 본인의 <strong>학번과 이름</strong>을 정확하게 적고 선생님께 최종 제출 버튼을 눌러줘!
+                        </div>
+
+                        <div class="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-600 mb-1">학번 (5자리)</label>
+                                    <input type="text" id="student-id" placeholder="예: 20415" class="w-full text-sm p-2.5 bg-white border border-slate-300 rounded-lg focus:outline-indigo-500 font-mono">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-600 mb-1">이름</label>
+                                    <input type="text" id="student-name" placeholder="예: 홍길동" class="w-full text-sm p-2.5 bg-white border border-slate-300 rounded-lg focus:outline-indigo-500">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 하단 네비게이션 컨트롤 버튼 -->
+                <div class="flex justify-between items-center mt-6 border-t border-slate-100 pt-4">
+                    <button id="btn-prev" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 rounded-xl text-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed" disabled>이전 단계</button>
+                    <span id="step-indicator" class="text-xs font-bold text-slate-400">1 / 5 단계</span>
+                    <button id="btn-next" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-xl text-sm transition-all">다음 단계</button>
+                    <button id="btn-submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-5 rounded-xl text-sm transition-all hidden">선생님께 제출</button>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- 스크립트 로직 부부 -->
+    <script>
+        // ★★★ [선생님 설정용] 아래 URL에 구글 배포 웹앱 URL을 붙여넣으시면 시트와 자동 연동됩니다!
+        const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/XXXXX/exec";
+
+        let model;
+        let currentStep = 1;
+        const totalSteps = 5;
+        
+        // 인공지능 학습 데이터를 메모리에 담아둘 변수들 (1024차원 특징 벡터 저장소)
+        let knnDataset = { haribo: [], candy: [] };
+
+        // DOM 요소 정의
+        const webcamElement = document.getElementById('webcam');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const cntHariboEl = document.getElementById('cnt-haribo');
+        const cntCandyEl = document.getElementById('cnt-candy');
+        const predictLabelEl = document.getElementById('predict-label');
+        const predictConfEl = document.getElementById('predict-conf');
+        const kSlider = document.getElementById('k-slider');
+        const kValueDisplay = document.getElementById('k-value-display');
+
+        // 초기화 함수
+        async function init() {
+            try {
+                // 웹캠 연결
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+                webcamElement.srcObject = stream;
+                
+                // 임베딩 추출을 위한 기초 MobileNet 모델 탑재
+                model = await mobilenet.load();
+                loadingOverlay.style.display = 'none';
+                
+                // 실시간 추론 루프 가동
+                setInterval(classifyRealtime, 200);
+            } catch (e) {
+                alert('카메라 구동 실패! 카메라 권한을 확인해주세요.');
+                console.error(e);
+            }
+        }
+
+        // 마우스 누르고 있는 동안 데이터 확보 (임베딩 추출 연산)
+        async function captureSample(label) {
+            if (!model) return;
+            // 텐서플로우 메모리 누수 방지용 tidy 사용
+            const logits = tf.tidy(() => {
+                const img = tf.browser.fromPixels(webcamElement);
+                // 모바일넷의 중간 레이어(활성화 맵)에서 1024 차원의 수치 벡터(특징)를 뽑아냅니다.
+                return model.infer(img, true);
+            });
+            
+            const embedding = await logits.data();
+            logits.dispose();
+
+            knnDataset[label].push(Array.from(embedding));
+            
+            // 화면 개수 갱신
+            cntHariboEl.innerText = `${knnDataset.haribo.length}장`;
+            cntCandyEl.innerText = `${knnDataset.candy.length}장`;
+        }
+
+        // 이벤트 바인딩 (누르고 있는 동안 연속 촬영 처리)
+        let timerId = null;
+        function setupCollector(btnId, label) {
+            const btn = document.getElementById(btnId);
+            const start = () => { if(!timerId) timerId = setInterval(() => captureSample(label), 100); };
+            const stop = () => { if(timerId) { clearInterval(timerId); timerId = null; } };
+            
+            btn.addEventListener('mousedown', start);
+            btn.addEventListener('mouseup', stop);
+            btn.addEventListener('mouseleave', stop);
+            btn.addEventListener('touchstart', (e)=>{ e.preventDefault(); start(); });
+            btn.addEventListener('touchend', stop);
+        }
+
+        setupCollector('btn-collect-haribo', 'haribo');
+        setupCollector('btn-collect-candy', 'candy');
+
+        // 슬라이더 변경 감지
+        kSlider.addEventListener('input', (e) => {
+            kValueDisplay.innerText = `${e.target.value}명`;
+        });
+
+        // 실시간 수학 연산 (다차원 유클리드 거리 공식 연산 기반 KNN 계산 루프)
+        async function classifyRealtime() {
+            const totalTrainCount = knnDataset.haribo.length + knnDataset.candy.length;
+            if (totalTrainCount === 0) return;
+
+            // 현재 화면의 1024차원 좌표 추출
+            const currentEmbedding = await tf.tidy(() => {
+                return model.infer(tf.browser.fromPixels(webcamElement), true);
+            }).data();
+
+            let distances = [];
+
+            // 1. 기존 하리보 점들과의 유클리드 거리 계산
+            knnDataset.haribo.forEach(vec => {
+                distances.push({ dist: calcEuclideanDistance(currentEmbedding, vec), label: '하리보' });
+            });
+            // 2. 기존 사탕 점들과의 유클리드 거리 계산
+            knnDataset.candy.forEach(vec => {
+                distances.push({ dist: calcEuclideanDistance(currentEmbedding, vec), label: '사탕' });
+            });
+
+            // 가장 가까운 순서대로 정렬 (기하학적 근접도 분석)
+            distances.sort((a, b) => a.dist - b.dist);
+
+            // 하이퍼파라미터 k값 적용
+            const k = parseInt(kSlider.value);
+            const neighbors = distances.slice(0, Math.min(k, distances.length));
+
+            // 다수결 집계 (확률 판정 부문)
+            const hariboCount = neighbors.filter(n => n.label === '하리보').length;
+            const candyCount = neighbors.filter(n => n.label === '사탕').length;
+
+            if(hariboCount > candyCount) {
+                predictLabelEl.innerText = "🍊 하리보 젤리";
+                predictConfEl.innerText = `${Math.round((hariboCount / neighbors.length) * 100)}%`;
+            } else if(candyCount > hariboCount) {
+                predictLabelEl.innerText = "🍬 달콤한 사탕";
+                predictConfEl.innerText = `${Math.round((candyCount / neighbors.length) * 100)}%`;
+            } else {
+                predictLabelEl.innerText = "🤔 반반 헷갈림";
+                predictConfEl.innerText = "50%";
+            }
+        }
+
+        // 고등학교 교과 연계 핵심: 다차원 공간 상의 두 점 사이의 거리 공식 실시간 구현
+        function calcEuclideanDistance(vecA, vecB) {
+            let sum = 0;
+            for (let i = 0; i < vecA.length; i++) {
+                sum += Math.pow(vecA[i] - vecB[i], 2);
+            }
+            return Math.sqrt(sum);
+        }
+
+        // 단계 이동 제어 UI 함수
+        const btnPrev = document.getElementById('btn-prev');
+        const btnNext = document.getElementById('btn-next');
+        const btnSubmit = document.getElementById('btn-submit');
+        const stepIndicator = document.getElementById('step-indicator');
+
+        function updateStep() {
+            document.querySelectorAll('.step-panel').forEach(p => p.classList.remove('active'));
+            document.getElementById(`step-${currentStep}`).classList.add('active');
+            stepIndicator.innerText = `${currentStep} / ${totalSteps} 단계`;
+
+            btnPrev.disabled = currentStep === 1;
+            
+            if (currentStep === totalSteps) {
+                btnNext.classList.add('hidden');
+                btnSubmit.classList.remove('hidden');
+            } else {
+                btnNext.classList.remove('hidden');
+                btnSubmit.classList.add('hidden');
+            }
+        }
+
+        btnNext.addEventListener('click', () => {
+            if (currentStep < totalSteps) { currentStep++; updateStep(); }
+        });
+        btnPrev.addEventListener('click', () => {
+            if (currentStep > 1) { currentStep--; updateStep(); }
+        });
+
+        // 📊 선생님 구글 시트로 최종 취합 데이터 쏘아 올리기
+        btnSubmit.addEventListener('click', async () => {
+            const id = document.getElementById('student-id').value.trim();
+            const name = document.getElementById('student-name').value.trim();
+
+            if (!id || !name) {
+                alert('학번과 이름을 꼭 입력해 주세요!');
+                return;
+            }
+
+            // 각 패널에서 학생들이 선택하고 채운 원천 데이터 추출
+            const q1 = document.querySelector('input[name="q1"]:checked')?.value || "미선택";
+            const q2_1 = document.getElementById('q2-1').value || "미작성";
+            const q2_2 = document.getElementById('q2-2').value;
+            const q2_3 = document.getElementById('q2-3').value;
+            const q3_1 = document.getElementById('q3-1').value;
+            const q3_2 = document.getElementById('q3-2').value || "미작성";
+            const q4 = document.getElementById('q4').value || "미작성";
+
+            // 전송용 데이터 오브젝트 가공 (구글 스프레드시트의 열 순서대로 대입됩니다)
+            const payload = {
+                id: id,
+                name: name,
+                cntHaribo: knnDataset.haribo.length,
+                cntCandy: knnDataset.candy.length,
+                answer1: `데이터 균형도 의견: ${q1}`,
+                answer2: `변칙 물건 AI 판정: ${q2_1} / 수학적 이유: 새로운 좌표가 기존 ${q2_2}의 영역과 거리가 더 ${q2_3}기 때문이다.`,
+                answer3: `k가 1일때 현상: ${q3_1} / 우리 조가 찾은 최적의 k값: ${q3_2}명`,
+                answer4: `확률 계산 퀴즈 정답: ${q4}%`
+            };
+
+            btnSubmit.disabled = true;
+            btnSubmit.innerText = "제출 중...";
+
+            try {
+                // Fetch API를 통해 교사의 구글 클라우드 시트 인프라로 전송 (CORS 우회 크로스 도메인 처리)
+                await fetch(GOOGLE_SCRIPT_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                alert('🎉 성공적으로 전송되었습니다! 수고하셨습니다.');
+                btnSubmit.innerText = "제출 완료";
+                btnSubmit.className = "bg-slate-400 text-white font-bold py-2 px-5 rounded-xl text-sm cursor-not-allowed";
+            } catch (err) {
+                alert('제출 도중 에러가 발생했습니다. 코드의 스크립트 주소를 확인해 주세요.');
+                console.error(err);
+                btnSubmit.disabled = false;
+                btnSubmit.innerText = "선생님께 제출";
+            }
+        });
+
+        // 로드 완료 시 가동
+        window.onload = init;
+    </script>
+</body>
+</html>
